@@ -1,21 +1,43 @@
 #pragma once
+#include <cstdint>
 #include <string>
 #include <vector>
 
 class GfxRenderer;
 
 // Personal notes shown in the Notes screen and on the Notes sleep screen.
-// /notes.txt holds the text. /notes-url.txt, when present, holds on its first
-// line an http(s) address that /notes.txt is downloaded from, and on its
-// optional second line the timer-wake refresh interval in minutes while the
-// device sleeps (default 10, 0 turns the timer off).
+// /notes.txt holds the text. /notes-url.txt, when present, holds:
+//   line 1: http(s) address that /notes.txt is downloaded from
+//   line 2: timer-wake refresh interval in minutes while asleep (default 10, 0 = off)
+//   line 3: optional http(s) address of a BMP sleep picture; "<address>.ver"
+//           returns a short version string, and the picture is downloaded only
+//           when that string changes.
+// The Notes sleep screen shows the picture first; a short power-button press
+// while asleep switches between picture and notes (see main.cpp).
 namespace notesfile {
 
 constexpr const char* kNotesPath = "/notes.txt";
 constexpr const char* kNotesUrlPath = "/notes-url.txt";
 // Bounds the text held in RAM; longer files are cut at this size.
 constexpr size_t kMaxNotesBytes = 8192;
+constexpr const char* kImagePath = "/notes-image.bmp";
+constexpr const char* kImageVersionPath = "/notes-image.ver";
 constexpr int kDefaultRefreshMinutes = 10;
+
+enum class SleepView : uint8_t { Picture = 0, Notes = 1 };
+
+// Which of the two Notes sleep screens is showing. Kept in RTC memory, so it
+// survives deep sleep and timer wakes.
+SleepView sleepView();
+void setSleepView(SleepView view);
+
+// Set while a timer or button wake redraws the sleep screen, so the sleep
+// screen skips its "entering sleep" popup.
+extern bool quietRedraw;
+
+// Whether any sleep picture exists: the downloaded one, /sleep.bmp, or the
+// /sleep folder.
+bool hasPicture();
 
 // Reads /notes.txt. Returns false when the file is missing or empty.
 bool readNotes(std::string& out);
@@ -30,6 +52,13 @@ int readRefreshMinutes();
 // whether the text differs from the previous copy. A failed download keeps the
 // previous file.
 bool syncFromUrl(const std::string& url, bool& changed);
+
+// Picture address from the third line of /notes-url.txt.
+bool readImageUrl(std::string& out);
+
+// Downloads the picture when its version string changed (needs a live
+// connection). `changed` reports a new picture on disk.
+bool syncImage(const std::string& url, bool& changed);
 
 // Splits on line breaks and word-wraps each line to maxWidth. An empty source
 // line becomes an empty entry so paragraphs keep their spacing.

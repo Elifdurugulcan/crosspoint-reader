@@ -63,24 +63,48 @@ std::string trim(const std::string& s) {
 // Time of the last successful download. RTC memory survives deep sleep, so
 // the timer-wake refreshes keep it; a cold boot forgets it.
 RTC_DATA_ATTR time_t lastSyncTime = 0;
+RTC_DATA_ATTR uint8_t currentView = 0;
+
+// Line `index` (0-based) of /notes-url.txt, trimmed; empty when missing.
+std::string urlFileLine(const size_t index) {
+  std::string raw;
+  if (!readCapped(kNotesUrlPath, 1024, raw)) return {};
+  size_t start = 0;
+  for (size_t i = 0; i < index; ++i) {
+    const size_t nl = raw.find('\n', start);
+    if (nl == std::string::npos) return {};
+    start = nl + 1;
+  }
+  return trim(raw.substr(start, raw.find('\n', start) - start));
+}
+
+bool isHttpUrl(const std::string& s) { return s.rfind("http://", 0) == 0 || s.rfind("https://", 0) == 0; }
 
 }  // namespace
 
 bool readNotes(std::string& out) { return readCapped(kNotesPath, kMaxNotesBytes, out); }
 
+bool quietRedraw = false;
+
+SleepView sleepView() { return currentView == 1 ? SleepView::Notes : SleepView::Picture; }
+
+void setSleepView(const SleepView view) { currentView = view == SleepView::Notes ? 1 : 0; }
+
+bool hasPicture() { return Storage.exists(kImagePath) || Storage.exists("/sleep.bmp") || Storage.exists("/sleep"); }
+
 bool readSyncUrl(std::string& out) {
-  std::string raw;
-  if (!readCapped(kNotesUrlPath, 1024, raw)) return false;
-  out = trim(raw.substr(0, raw.find('\n')));
-  return out.rfind("http://", 0) == 0 || out.rfind("https://", 0) == 0;
+  out = urlFileLine(0);
+  return isHttpUrl(out);
+}
+
+bool readImageUrl(std::string& out) {
+  out = urlFileLine(2);
+  return isHttpUrl(out);
 }
 
 int readRefreshMinutes() {
-  std::string raw;
-  if (!readCapped(kNotesUrlPath, 1024, raw)) return kDefaultRefreshMinutes;
-  const size_t nl = raw.find('\n');
-  if (nl == std::string::npos) return kDefaultRefreshMinutes;
-  const std::string line = trim(raw.substr(nl + 1, raw.find('\n', nl + 1) - nl - 1));
+  if (!Storage.exists(kNotesUrlPath)) return kDefaultRefreshMinutes;
+  const std::string line = urlFileLine(1);
   if (line.empty()) return kDefaultRefreshMinutes;
   char* end = nullptr;
   const long minutes = std::strtol(line.c_str(), &end, 10);
@@ -104,6 +128,36 @@ bool syncFromUrl(const std::string& url, bool& changed) {
   changed = after != before;
   lastSyncTime = time(nullptr);
   LOG_INF("NOTES", "Synced, %s", changed ? "changed" : "unchanged");
+  return true;
+}
+
+bool syncImage(const std::string& url, bool& changed) {
+  changed = false;
+  std::string version;
+  const bool gotVersion = HttpDownloader::fetchUrl(url + ".ver", [&version](const uint8_t* data, const size_t len) {
+    version.append(reinterpret_cast<const char*>(data), len);
+    return version.size() <= 128;  // a version string, not a body
+  });
+  version = trim(version);
+  if (!gotVersion || version.empty() || version.size() > 128) {
+    LOG_INF("NOTES", "Picture version unavailable (HTTP %d)", HttpDownloader::lastStatus());
+    return false;
+  }
+  std::string stored;
+  readCapped(kImageVersionPath, 256, stored);
+  if (trim(stored) == version && Storage.exists(kImagePath)) return true;
+
+  if (HttpDownloader::downloadToFile(url, kImagePath) != HttpDownloader::OK) {
+    LOG_INF("NOTES", "Picture download failed (HTTP %d)", HttpDownloader::lastStatus());
+    return false;
+  }
+  HalFile out;
+  if (Storage.openFileForWrite("NOTES", kImageVersionPath, out)) {
+    out.write(reinterpret_cast<const uint8_t*>(version.data()), version.size());
+    out.close();
+  }
+  changed = true;
+  LOG_INF("NOTES", "Picture updated to %s", version.c_str());
   return true;
 }
 

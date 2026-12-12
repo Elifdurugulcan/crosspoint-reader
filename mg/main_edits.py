@@ -1,90 +1,43 @@
-"""main.cpp edits for the MG notes sync: refresh on the way into sleep and on a timer wake."""
-
-MAIN = "src/main.cpp"
+"""Generated text edits (old, new) for the MG changes in main.cpp and SleepActivity.cpp."""
 
 MAIN_EDITS = [
-    (MAIN, "#include <esp_heap_caps.h>\n",
-     "#include <esp_heap_caps.h>\n#include <esp_sleep.h>\n#include <esp_system.h>\n"),
-    (MAIN, '#include "fontIds.h"\n', '#include "fontIds.h"\n#include "util/NotesFile.h"\n'),
-    (MAIN, "constexpr pluginevents::DrainLimits SLEEP_DRAIN_LIMITS{4, 15000};",
-     """// MG notes: the Notes sleep screen downloads /notes.txt on the way into sleep
-// and, while the device sleeps, on a timer wake (see refreshNotesOnTimerWake).
-static bool notesSleepSyncEnabled(std::string& url) {
-  return SETTINGS.sleepScreen == CrossPointSettings::SLEEP_SCREEN_MODE::NOTES && notesfile::readSyncUrl(url);
-}
-
-static void syncNotesForSleep(const bool allowNetwork) {
-  std::string url;
-  if (!allowNetwork || !notesSleepSyncEnabled(url)) return;
-  if (!joinWifiForSleep(false)) return;
-  bool changed = false;
-  notesfile::syncFromUrl(url, changed);
-}
-
-// Arms the timer wake for the next notes refresh. Reads the SD card, so it
-// runs before Storage.prepareForDeepSleep(). Off below 20% battery.
-static void armNotesTimerWake() {
-  std::string url;
-  if (!notesSleepSyncEnabled(url)) return;
-  const int minutes = notesfile::readRefreshMinutes();
-  if (minutes <= 0) return;
-  uint16_t battery = 0;
-  if (powerManager.readBatteryPercentage(battery) && battery < 20) {
-    LOG_INF("SLP", "Notes timer off: battery %u%%", battery);
-    return;
-  }
-  esp_sleep_enable_timer_wakeup(static_cast<uint64_t>(minutes) * 60ULL * 1000000ULL);
-  LOG_INF("SLP", "Notes timer armed: %d min", minutes);
-}
-
-constexpr pluginevents::DrainLimits SLEEP_DRAIN_LIMITS{4, 15000};"""),
-    (MAIN, "  APP_STATE.saveToFile();\n\n  activityManager.goToSleep(fromTimeout);",
-     "  APP_STATE.saveToFile();\n\n  syncNotesForSleep(bluetoothStopped);\n\n  activityManager.goToSleep(fromTimeout);"),
-    (MAIN,
-     '  halTiltSensor.deepSleep();\n  display.deepSleep();\n  Storage.prepareForDeepSleep();\n'
-     '  LOG_DBG("MAIN", "Entering deep sleep");',
-     '  armNotesTimerWake();\n  halTiltSensor.deepSleep();\n  display.deepSleep();\n  Storage.prepareForDeepSleep();\n'
-     '  LOG_DBG("MAIN", "Entering deep sleep");'),
-    (MAIN, "void setup() {\n  BoardConfig::holdPowerRails();",
-     """// Timer wake from a Notes sleep: download the notes, repaint the sleep screen
-// only when they changed, and sleep again without showing any other screen.
-// App state (open book, splash flag) is left as the last real sleep saved it.
-static void refreshNotesOnTimerWake() {
-  LOG_INF("MAIN", "Notes timer wake");
-  std::string url;
-  bool changed = false;
-  if (notesSleepSyncEnabled(url) && joinWifiForSleep(false)) {
-    notesfile::syncFromUrl(url, changed);
-  }
-  if (WiFi.getMode() != WIFI_MODE_NULL) {
-    WiFi.disconnect(true);
-    WiFi.mode(WIFI_OFF);
-  }
-  bool displayUp = false;
-  if (changed) {
-    setupDisplayAndFonts(true);
-    displayUp = true;
-    if (notesfile::drawSleepScreen(renderer)) renderer.displayBuffer(HalDisplay::HALF_REFRESH);
-  }
-  armNotesTimerWake();
-  halTiltSensor.deepSleep();
-  if (displayUp) display.deepSleep();
-  Storage.prepareForDeepSleep();
-  powerManager.startDeepSleep(gpio);
-}
-
-void setup() {
-  BoardConfig::holdPowerRails();"""),
-    (MAIN, "  trustedtime::init();\n  bleturner::begin(pageturner::host, SETTINGS.ble);",
-     "  trustedtime::init();\n"
-     "  if (esp_reset_reason() == ESP_RST_DEEPSLEEP && esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER) {\n"
-     "    refreshNotesOnTimerWake();\n"
-     "  }\n"
-     "  bleturner::begin(pageturner::host, SETTINGS.ble);"),
-    (MAIN,
-     '        LOG_DBG("MAIN", "Power-button wake not held for %lu ms, sleeping", WAKE_HOLD_MS);\n'
-     "        Storage.prepareForDeepSleep();",
-     '        LOG_DBG("MAIN", "Power-button wake not held for %lu ms, sleeping", WAKE_HOLD_MS);\n'
-     "        armNotesTimerWake();\n"
-     "        Storage.prepareForDeepSleep();"),
+    ('src/main.cpp',
+     '#include <esp_heap_caps.h>\n#include <esp_wifi.h>\n',
+     '#include <esp_heap_caps.h>\n#include <esp_sleep.h>\n#include <esp_system.h>\n#include <esp_wifi.h>\n'),
+    ('src/main.cpp',
+     '#include "fontIds.h"\n#include "network/CrossPointWebServer.h"\n',
+     '#include "fontIds.h"\n#include "util/NotesFile.h"\n#include "network/CrossPointWebServer.h"\n'),
+    ('src/main.cpp',
+     '\nconstexpr pluginevents::DrainLimits SLEEP_DRAIN_LIMITS{4, 15000};\n',
+     '\n// MG notes: the Notes sleep screen downloads /notes.txt on the way into sleep\n// and, while the device sleeps, on a timer wake (see refreshNotesOnTimerWake).\nstatic bool notesSleepSyncEnabled(std::string& url) {\n  return SETTINGS.sleepScreen == CrossPointSettings::SLEEP_SCREEN_MODE::NOTES && notesfile::readSyncUrl(url);\n}\n\n// Downloads the notes and, when its version changed, the sleep picture.\n// Needs a live connection. Reports what changed.\nstatic void syncNotesAndPicture(const std::string& url, bool& notesChanged, bool& pictureChanged) {\n  notesChanged = false;\n  pictureChanged = false;\n  notesfile::syncFromUrl(url, notesChanged);\n  std::string pictureUrl;\n  if (notesfile::readImageUrl(pictureUrl)) notesfile::syncImage(pictureUrl, pictureChanged);\n}\n\nstatic void syncNotesForSleep(const bool allowNetwork) {\n  std::string url;\n  if (!allowNetwork || !notesSleepSyncEnabled(url)) return;\n  if (!joinWifiForSleep(false)) return;\n  bool notesChanged = false;\n  bool pictureChanged = false;\n  syncNotesAndPicture(url, notesChanged, pictureChanged);\n}\n\n// Arms the timer wake for the next notes refresh. Reads the SD card, so it\n// runs before Storage.prepareForDeepSleep(). Off below 20% battery.\nstatic void armNotesTimerWake() {\n  std::string url;\n  if (!notesSleepSyncEnabled(url)) return;\n  const int minutes = notesfile::readRefreshMinutes();\n  if (minutes <= 0) return;\n  uint16_t battery = 0;\n  if (powerManager.readBatteryPercentage(battery) && battery < 20) {\n    LOG_INF("SLP", "Notes timer off: battery %u%%", battery);\n    return;\n  }\n  esp_sleep_enable_timer_wakeup(static_cast<uint64_t>(minutes) * 60ULL * 1000000ULL);\n  LOG_INF("SLP", "Notes timer armed: %d min", minutes);\n}\n\nconstexpr pluginevents::DrainLimits SLEEP_DRAIN_LIMITS{4, 15000};\n'),
+    ('src/main.cpp',
+     '\n  activityManager.goToSleep(fromTimeout);\n',
+     '\n  syncNotesForSleep(bluetoothStopped);\n  // Every real sleep starts on the picture; a short power press shows the notes.\n  notesfile::setSleepView(notesfile::SleepView::Picture);\n\n  activityManager.goToSleep(fromTimeout);\n'),
+    ('src/main.cpp',
+     '\n  halTiltSensor.deepSleep();\n',
+     '\n  armNotesTimerWake();\n  halTiltSensor.deepSleep();\n'),
+    ('src/main.cpp',
+     '  LOG_DBG("MAIN", "Fonts setup");\n}\n',
+     '  LOG_DBG("MAIN", "Fonts setup");\n}\n\n// Redraws the Notes sleep screen while the device stays asleep (timer or\n// short power-button wake), without the "entering sleep" popup.\nstatic void redrawNotesSleepScreen() {\n  setupDisplayAndFonts(true);\n  notesfile::quietRedraw = true;\n  activityManager.goToSleep(false);\n  notesfile::quietRedraw = false;\n  display.deepSleep();\n}\n\n// Timer wake from a Notes sleep: download notes and picture, repaint only when\n// what is on screen changed, and sleep again without showing any other screen.\n// App state (open book, splash flag) is left as the last real sleep saved it.\nstatic void refreshNotesOnTimerWake() {\n  LOG_INF("MAIN", "Notes timer wake");\n  std::string url;\n  bool notesChanged = false;\n  bool pictureChanged = false;\n  if (notesSleepSyncEnabled(url) && joinWifiForSleep(false)) {\n    syncNotesAndPicture(url, notesChanged, pictureChanged);\n  }\n  if (WiFi.getMode() != WIFI_MODE_NULL) {\n    WiFi.disconnect(true);\n    WiFi.mode(WIFI_OFF);\n  }\n  const bool showingNotes = notesfile::sleepView() == notesfile::SleepView::Notes;\n  if (showingNotes ? notesChanged : pictureChanged) redrawNotesSleepScreen();\n  armNotesTimerWake();\n  halTiltSensor.deepSleep();\n  Storage.prepareForDeepSleep();\n  powerManager.startDeepSleep(gpio);\n}\n'),
+    ('src/main.cpp',
+     '  trustedtime::init();\n  bleturner::begin(pageturner::host, SETTINGS.ble);\n',
+     '  trustedtime::init();\n  if (esp_reset_reason() == ESP_RST_DEEPSLEEP && esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER) {\n    refreshNotesOnTimerWake();\n  }\n  bleturner::begin(pageturner::host, SETTINGS.ble);\n'),
+    ('src/main.cpp',
+     '        LOG_DBG("MAIN", "Power-button wake not held for %lu ms, sleeping", WAKE_HOLD_MS);\n        Storage.prepareForDeepSleep();\n',
+     '        LOG_DBG("MAIN", "Power-button wake not held for %lu ms, sleeping", WAKE_HOLD_MS);\n        // Notes sleep: a short press switches between the picture and the notes.\n        if (SETTINGS.sleepScreen == CrossPointSettings::SLEEP_SCREEN_MODE::NOTES) {\n          notesfile::setSleepView(notesfile::sleepView() == notesfile::SleepView::Notes\n                                      ? notesfile::SleepView::Picture\n                                      : notesfile::SleepView::Notes);\n          redrawNotesSleepScreen();\n          halTiltSensor.deepSleep();\n        }\n        armNotesTimerWake();\n        Storage.prepareForDeepSleep();\n'),
+    ('src/activities/boot_sleep/SleepActivity.cpp',
+     '#include "images/MoonIcon.h"\n\n',
+     '#include "images/MoonIcon.h"\n#include "util/NotesFile.h"\n\n'),
+    ('src/activities/boot_sleep/SleepActivity.cpp',
+     '\n  // Show popup with reader orientation only when going to sleep from reader\n  if (APP_STATE.lastSleepFromReader) {\n    ReaderUtils::applyOrientation(renderer, SETTINGS.orientation);\n',
+     '\n  // Show popup with reader orientation only when going to sleep from reader.\n  // A Notes timer or button redraw happens while asleep: no popup then.\n  if (notesfile::quietRedraw) {\n  } else if (APP_STATE.lastSleepFromReader) {\n    ReaderUtils::applyOrientation(renderer, SETTINGS.orientation);\n'),
+    ('src/activities/boot_sleep/SleepActivity.cpp',
+     '      return renderBlankSleepScreen();\n    case (CrossPointSettings::SLEEP_SCREEN_MODE::CUSTOM):\n',
+     '      return renderBlankSleepScreen();\n    case (CrossPointSettings::SLEEP_SCREEN_MODE::NOTES):\n      return renderNotesSleepScreen();\n    case (CrossPointSettings::SLEEP_SCREEN_MODE::CUSTOM):\n'),
+    ('src/activities/boot_sleep/SleepActivity.cpp',
+     '\nvoid SleepActivity::renderBlankSleepScreen() const {\n',
+     '\nvoid SleepActivity::renderNotesSleepScreen() const {\n  // Picture first (downloaded picture, else the custom sleep pictures); the\n  // notes when they are the selected view or there is no picture at all.\n  const bool showPicture = notesfile::sleepView() == notesfile::SleepView::Picture && notesfile::hasPicture();\n  if (!showPicture && notesfile::drawSleepScreen(renderer)) {\n    renderer.displayBuffer(kSleepClean);\n    return;\n  }\n  if (renderCustomSleepBmp(notesfile::kImagePath)) return;\n  renderCustomSleepScreen();\n}\n\nvoid SleepActivity::renderBlankSleepScreen() const {\n'),
+    ('src/activities/boot_sleep/SleepActivity.h',
+     '  void renderBlankSleepScreen() const;\n\n',
+     '  void renderBlankSleepScreen() const;\n  void renderNotesSleepScreen() const;\n\n'),
 ]
