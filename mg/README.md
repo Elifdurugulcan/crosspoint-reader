@@ -1,7 +1,10 @@
 # MG X4C sürümü
 
-`mg-notlar.patch`, CrossPoint'e "Notlarım" ekranını, Wi-Fi ile not senkronunu ve notlu uyku ekranını ekler.
-`.github/workflows/mg-build.yml` bu yamayı uygular, XTEINK X4 Classic (x4c) için derler ve `firmware-x4c.bin` dosyasını bir GitHub sürümü (release) olarak yayınlar.
+Bu kopya, CrossPoint'e "Notlarım" ekranını, Wi-Fi ile not senkronunu ve notlu uyku ekranını ekler.
+
+- `mg/apply.py`: değişiklikleri kaynak koda uygular (yeni dosyalar `mg/files/` altında).
+- `scripts/patch_arduino_dns.py`: derleme başında `mg/apply.py`'yi bir kez çalıştırır.
+- Derleme: `develop` dalına her gönderimde Actions çalışır; XTEINK X4 Classic dosyası `firmware-x4c.bin` adlı artifact'tır.
 
 SD kart:
 - `/notes.txt`: gösterilecek notlar (UTF-8)
