@@ -2,7 +2,6 @@
 
 #include <GfxRenderer.h>
 #include <I18n.h>
-#include <Logging.h>
 #include <Memory.h>
 #include <WiFi.h>
 
@@ -13,7 +12,6 @@
 #include "activities/network/WifiSelectionActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
-#include "network/HttpDownloader.h"
 #include "network/WifiPowerSaveGuard.h"
 #include "util/NotesFile.h"
 
@@ -67,8 +65,8 @@ void NotesActivity::onWifiReady(const bool connected) {
     // Modem sleep stalls short transfers into timeouts (see KOReaderSyncActivity).
     WiFi.setSleep(false);
     WifiPowerSaveGuard psGuard;
-    ok = HttpDownloader::downloadToFile(syncUrl, notesfile::kNotesPath) == HttpDownloader::OK;
-    LOG_DBG("NOTES", "Sync %s (HTTP %d)", ok ? "ok" : "failed", HttpDownloader::lastStatus());
+    bool changed = false;
+    ok = notesfile::syncFromUrl(syncUrl, changed);
   }
   status = ok ? Status::IDLE : Status::SYNC_FAILED;
   loadText();

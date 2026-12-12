@@ -8,8 +8,12 @@ import pathlib
 import shutil
 import sys
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+
 ROOT = pathlib.Path(".")
 FILES = pathlib.Path(__file__).resolve().parent / "files"
+
+from main_edits import MAIN_EDITS  # noqa: E402
 
 EDITS = [
     ("src/CrossPointSettings.h", "    COVER_TRANSPARENT = 8,\n    SLEEP_SCREEN_MODE_COUNT",
@@ -45,36 +49,11 @@ EDITS = [
      "    case (CrossPointSettings::SLEEP_SCREEN_MODE::BLANK):\n      return renderBlankSleepScreen();\n"
      "    case (CrossPointSettings::SLEEP_SCREEN_MODE::NOTES):\n      return renderNotesSleepScreen();\n"),
     ("src/activities/boot_sleep/SleepActivity.cpp", "void SleepActivity::renderBlankSleepScreen() const {",
-     """void SleepActivity::renderNotesSleepScreen() const {
-  std::string text;
-  if (!notesfile::readNotes(text)) return renderDefaultSleepScreen();
-
-  const auto& metrics = UITheme::getInstance().getMetrics();
-  const int pageWidth = renderer.getScreenWidth();
-  const int pageHeight = renderer.getScreenHeight();
-  const int x = metrics.contentSidePadding;
-  const int contentWidth = pageWidth - 2 * x;
-  const int titleHeight = renderer.getLineHeight(UI_12_FONT_ID);
-  const int lineHeight = renderer.getLineHeight(UI_10_FONT_ID);
-
-  renderer.clearScreen();
-  int y = metrics.topPadding + metrics.verticalSpacing;
-  renderer.drawText(UI_12_FONT_ID, x, y, tr(STR_MY_NOTES), true, EpdFontFamily::BOLD);
-  y += titleHeight + metrics.verticalSpacing / 2;
-  renderer.drawLine(x, y, pageWidth - x, y, 2, true);
-  y += metrics.verticalSpacing;
-
-  const auto lines = notesfile::layoutLines(renderer, UI_10_FONT_ID, text, contentWidth);
-  const int bottom = pageHeight - metrics.verticalSpacing;
-  for (const auto& line : lines) {
-    if (y + lineHeight > bottom) break;
-    if (!line.empty()) renderer.drawText(UI_10_FONT_ID, x, y, line.c_str());
-    y += lineHeight;
-  }
-  renderer.displayBuffer(kSleepClean);
-}
-
-void SleepActivity::renderBlankSleepScreen() const {"""),
+     "void SleepActivity::renderNotesSleepScreen() const {\n"
+     "  if (!notesfile::drawSleepScreen(renderer)) return renderDefaultSleepScreen();\n"
+     "  renderer.displayBuffer(kSleepClean);\n"
+     "}\n\n"
+     "void SleepActivity::renderBlankSleepScreen() const {"),
     ("src/activities/home/HomeActivity.h", "  static int menuItemToIndex(HomeMenuItem item, HomeMenuItem slot) {",
      "  static int menuItemToIndex(HomeMenuItem item, HomeMenuItem slot, bool notes) {"),
     ("src/activities/home/HomeActivity.h",
@@ -117,6 +96,8 @@ void SleepActivity::renderBlankSleepScreen() const {"""),
      "  std::vector<UIIcon> menuIcons = {Folder, Library, Transfer, Text, Settings};"),
 ]
 
+EDITS += MAIN_EDITS
+
 STRINGS = {
     "english": [
         ("STR_MY_NOTES", "My Notes"),
@@ -124,6 +105,7 @@ STRINGS = {
         ("STR_NOTES_SYNCING", "Updating notes..."),
         ("STR_NOTES_SYNC_FAILED", "Could not update notes. Showing the saved copy."),
         ("STR_NOTES_UPDATE", "Update"),
+        ("STR_NOTES_UPDATED", "Updated"),
     ],
     "turkish": [
         ("STR_MY_NOTES", "Notlarım"),
@@ -131,6 +113,7 @@ STRINGS = {
         ("STR_NOTES_SYNCING", "Notlar güncelleniyor..."),
         ("STR_NOTES_SYNC_FAILED", "Notlar güncellenemedi. Kayıtlı kopya gösteriliyor."),
         ("STR_NOTES_UPDATE", "Güncelle"),
+        ("STR_NOTES_UPDATED", "Son güncelleme"),
     ],
 }
 

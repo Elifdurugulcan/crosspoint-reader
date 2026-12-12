@@ -2,9 +2,19 @@
 
 #include <GfxRenderer.h>
 #include <HalStorage.h>
+#include <I18n.h>
+#include <Logging.h>
+#include <esp_attr.h>
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <ctime>
+
+#include "components/UITheme.h"
+#include "fontIds.h"
+#include "network/HttpDownloader.h"
 
 namespace notesfile {
 
@@ -50,6 +60,10 @@ std::string trim(const std::string& s) {
   return s.substr(b, s.find_last_not_of(ws) - b + 1);
 }
 
+// Time of the last successful download. RTC memory survives deep sleep, so
+// the timer-wake refreshes keep it; a cold boot forgets it.
+RTC_DATA_ATTR time_t lastSyncTime = 0;
+
 }  // namespace
 
 bool readNotes(std::string& out) { return readCapped(kNotesPath, kMaxNotesBytes, out); }
@@ -59,6 +73,38 @@ bool readSyncUrl(std::string& out) {
   if (!readCapped(kNotesUrlPath, 1024, raw)) return false;
   out = trim(raw.substr(0, raw.find('\n')));
   return out.rfind("http://", 0) == 0 || out.rfind("https://", 0) == 0;
+}
+
+int readRefreshMinutes() {
+  std::string raw;
+  if (!readCapped(kNotesUrlPath, 1024, raw)) return kDefaultRefreshMinutes;
+  const size_t nl = raw.find('\n');
+  if (nl == std::string::npos) return kDefaultRefreshMinutes;
+  const std::string line = trim(raw.substr(nl + 1, raw.find('\n', nl + 1) - nl - 1));
+  if (line.empty()) return kDefaultRefreshMinutes;
+  char* end = nullptr;
+  const long minutes = std::strtol(line.c_str(), &end, 10);
+  if (end == line.c_str() || minutes < 0) return kDefaultRefreshMinutes;
+  // 0 turns the timer off; anything else is held to 5 minutes .. 24 hours.
+  if (minutes == 0) return 0;
+  return static_cast<int>(std::min(std::max(minutes, 5L), 24L * 60L));
+}
+
+bool syncFromUrl(const std::string& url, bool& changed) {
+  changed = false;
+  std::string before;
+  readNotes(before);
+  const auto result = HttpDownloader::downloadToFile(url, kNotesPath);
+  if (result != HttpDownloader::OK) {
+    LOG_INF("NOTES", "Sync failed (HTTP %d)", HttpDownloader::lastStatus());
+    return false;
+  }
+  std::string after;
+  readNotes(after);
+  changed = after != before;
+  lastSyncTime = time(nullptr);
+  LOG_INF("NOTES", "Synced, %s", changed ? "changed" : "unchanged");
+  return true;
 }
 
 std::vector<std::string> layoutLines(const GfxRenderer& renderer, const int fontId, const std::string& text,
@@ -83,6 +129,48 @@ std::vector<std::string> layoutLines(const GfxRenderer& renderer, const int font
   }
   while (!lines.empty() && lines.back().empty()) lines.pop_back();
   return lines;
+}
+
+bool drawSleepScreen(GfxRenderer& renderer) {
+  std::string text;
+  if (!readNotes(text)) return false;
+
+  const auto& metrics = UITheme::getInstance().getMetrics();
+  const int pageWidth = renderer.getScreenWidth();
+  const int pageHeight = renderer.getScreenHeight();
+  const int x = metrics.contentSidePadding;
+  const int contentWidth = pageWidth - 2 * x;
+  const int titleHeight = renderer.getLineHeight(UI_12_FONT_ID);
+  const int lineHeight = renderer.getLineHeight(UI_10_FONT_ID);
+  const int footerHeight = renderer.getLineHeight(SMALL_FONT_ID);
+
+  renderer.clearScreen();
+  int y = metrics.topPadding + metrics.verticalSpacing;
+  renderer.drawText(UI_12_FONT_ID, x, y, tr(STR_MY_NOTES), true, EpdFontFamily::BOLD);
+  y += titleHeight + metrics.verticalSpacing / 2;
+  renderer.drawLine(x, y, pageWidth - x, y, 2, true);
+  y += metrics.verticalSpacing;
+
+  // Footer: when the notes were last downloaded, if known since the last cold boot.
+  int bottom = pageHeight - metrics.verticalSpacing;
+  // A clock that never got set reads as 1970; such a stamp would only mislead.
+  if (lastSyncTime > 1700000000) {
+    struct tm local;
+    localtime_r(&lastSyncTime, &local);
+    char footer[64];
+    snprintf(footer, sizeof(footer), "%s %02d.%02d %02d:%02d", tr(STR_NOTES_UPDATED), local.tm_mday, local.tm_mon + 1,
+             local.tm_hour, local.tm_min);
+    const int footerY = pageHeight - metrics.verticalSpacing - footerHeight;
+    renderer.drawText(SMALL_FONT_ID, x, footerY, footer);
+    bottom = footerY - metrics.verticalSpacing / 2;
+  }
+
+  for (const auto& line : layoutLines(renderer, UI_10_FONT_ID, text, contentWidth)) {
+    if (y + lineHeight > bottom) break;
+    if (!line.empty()) renderer.drawText(UI_10_FONT_ID, x, y, line.c_str());
+    y += lineHeight;
+  }
+  return true;
 }
 
 }  // namespace notesfile
