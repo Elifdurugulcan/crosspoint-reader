@@ -40,3 +40,17 @@ def patch_network_manager(env, node):
 
 Import("env")
 env.AddBuildMiddleware(patch_network_manager, "*NetworkManager.cpp")
+
+# MG fork: apply the notes changes (mg/apply.py) once, before gen_i18n runs.
+def _mg_apply_notes():
+    import subprocess
+    import sys
+
+    root = Path(env.subst("$PROJECT_DIR"))
+    if not (root / "mg/apply.py").is_file() or (root / "src/util/NotesFile.h").is_file():
+        return
+    if subprocess.run([sys.executable, str(root / "mg/apply.py")], cwd=root).returncode != 0:
+        raise RuntimeError("mg/apply.py failed")
+
+
+_mg_apply_notes()
