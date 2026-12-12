@@ -53,6 +53,9 @@ int readRefreshMinutes();
 // previous file.
 bool syncFromUrl(const std::string& url, bool& changed);
 
+// Records a successful sync now (shown as "Son güncelleme" on the sleep screen).
+void markSynced();
+
 // Picture address from the third line of /notes-url.txt.
 bool readImageUrl(std::string& out);
 

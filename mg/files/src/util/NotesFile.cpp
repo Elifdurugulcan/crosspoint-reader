@@ -114,6 +114,8 @@ int readRefreshMinutes() {
   return static_cast<int>(std::min(std::max(minutes, 5L), 24L * 60L));
 }
 
+void markSynced() { lastSyncTime = time(nullptr); }
+
 bool syncFromUrl(const std::string& url, bool& changed) {
   changed = false;
   std::string before;
