@@ -40,20 +40,6 @@ EDITS = [
      "  replaceActivity(std::move(activity));\n"
      "}\n\n"
      "void ActivityManager::goToLibrary() {"),
-    ("src/activities/boot_sleep/SleepActivity.h", "  void renderBlankSleepScreen() const;\n",
-     "  void renderBlankSleepScreen() const;\n  void renderNotesSleepScreen() const;\n"),
-    ("src/activities/boot_sleep/SleepActivity.cpp", '#include "images/MoonIcon.h"\n',
-     '#include "images/MoonIcon.h"\n#include "util/NotesFile.h"\n'),
-    ("src/activities/boot_sleep/SleepActivity.cpp",
-     "    case (CrossPointSettings::SLEEP_SCREEN_MODE::BLANK):\n      return renderBlankSleepScreen();\n",
-     "    case (CrossPointSettings::SLEEP_SCREEN_MODE::BLANK):\n      return renderBlankSleepScreen();\n"
-     "    case (CrossPointSettings::SLEEP_SCREEN_MODE::NOTES):\n      return renderNotesSleepScreen();\n"),
-    ("src/activities/boot_sleep/SleepActivity.cpp", "void SleepActivity::renderBlankSleepScreen() const {",
-     "void SleepActivity::renderNotesSleepScreen() const {\n"
-     "  if (!notesfile::drawSleepScreen(renderer)) return renderDefaultSleepScreen();\n"
-     "  renderer.displayBuffer(kSleepClean);\n"
-     "}\n\n"
-     "void SleepActivity::renderBlankSleepScreen() const {"),
     ("src/activities/home/HomeActivity.h", "  static int menuItemToIndex(HomeMenuItem item, HomeMenuItem slot) {",
      "  static int menuItemToIndex(HomeMenuItem item, HomeMenuItem slot, bool notes) {"),
     ("src/activities/home/HomeActivity.h",
